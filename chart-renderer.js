@@ -378,6 +378,9 @@
       }
     }
 
+    // Track used vertical channels to offset overlapping arrows
+    var usedChannels = [];
+
     for (var g2 = 0; g2 < data.groups.length; g2++) {
       for (var t2 = 0; t2 < data.groups[g2].tasks.length; t2++) {
         var succ = data.groups[g2].tasks[t2];
@@ -413,41 +416,122 @@
           var maxIdx = Math.max(predPos.index, succPos.index);
 
           drawSmartArrow(ctx, fromX, fromY, toX, toY, depType,
-                         barsByIndex, minIdx, maxIdx, predPos.index, succPos.index, m);
+                         barsByIndex, minIdx, maxIdx, predPos.index, succPos.index, m, usedChannels);
         }
       }
     }
   }
 
   /**
+   * Find the best x position for a vertical segment that avoids crossing
+   * bars in the given row range. Only dodges bars that actually overlap
+   * horizontally with the candidate x, and searches for the nearest
+   * clear channel.
+   */
+  function findClearChannel(idealX, barsByIndex, minIdx, maxIdx, direction, gap, chartLeft, chartRight) {
+    // direction: +1 = prefer right, -1 = prefer left
+
+    // Collect the bar extents that the vertical segment must avoid
+    // (only rows between minIdx and maxIdx inclusive)
+    var obstacles = [];
+    for (var r = minIdx; r <= maxIdx; r++) {
+      if (barsByIndex[r]) obstacles.push(barsByIndex[r]);
+    }
+
+    // Check if a candidate x overlaps any bar
+    function hitsBar(x) {
+      for (var i = 0; i < obstacles.length; i++) {
+        if (x >= obstacles[i].x1 - 2 && x <= obstacles[i].x2 + 2) return true;
+      }
+      return false;
+    }
+
+    // If idealX is already clear, use it
+    if (!hitsBar(idealX)) return idealX;
+
+    // Search outward from idealX in the preferred direction first,
+    // then try the other direction, using small steps
+    var step = gap;
+    var maxSearch = chartRight - chartLeft;
+
+    for (var dist = step; dist < maxSearch; dist += step) {
+      // Try preferred direction first
+      var candidate = idealX + direction * dist;
+      if (candidate >= chartLeft + 3 && candidate <= chartRight - 3 && !hitsBar(candidate)) {
+        return candidate;
+      }
+      // Try opposite direction
+      candidate = idealX - direction * dist;
+      if (candidate >= chartLeft + 3 && candidate <= chartRight - 3 && !hitsBar(candidate)) {
+        return candidate;
+      }
+    }
+
+    // Fallback: route fully outside all bars in preferred direction
+    var fallback = idealX;
+    for (var i = 0; i < obstacles.length; i++) {
+      if (direction > 0) fallback = Math.max(fallback, obstacles[i].x2 + gap);
+      else fallback = Math.min(fallback, obstacles[i].x1 - gap);
+    }
+    return Math.max(chartLeft + 3, Math.min(fallback, chartRight - 3));
+  }
+
+  /**
+   * Offset a vertical channel x so it doesn't overlap with previously
+   * drawn arrow channels in the same row range.
+   */
+  function offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep) {
+    var attempts = 0;
+    while (attempts < 20) {
+      var collision = false;
+      for (var i = 0; i < usedChannels.length; i++) {
+        var ch = usedChannels[i];
+        // Check if same row range overlaps and x is too close
+        if (ch.maxIdx >= minIdx && ch.minIdx <= maxIdx && Math.abs(midX - ch.x) < offsetStep) {
+          collision = true;
+          // Nudge away from the colliding channel
+          midX = ch.x + (midX >= ch.x ? offsetStep : -offsetStep);
+          break;
+        }
+      }
+      if (!collision) break;
+      attempts++;
+    }
+    usedChannels.push({ x: midX, minIdx: minIdx, maxIdx: maxIdx });
+    return midX;
+  }
+
+  /**
    * Draw a dependency arrow that avoids crossing intermediate task bars.
-   * Routes the vertical segment through empty space to the right (FS/FF)
-   * or left (SS/SF) of all bars between source and target rows.
+   * Uses shortest-path routing: finds the nearest gap between bars for
+   * the vertical segment, and offsets overlapping arrows.
    */
   function drawSmartArrow(ctx, fromX, fromY, toX, toY, depType,
-                          barsByIndex, minIdx, maxIdx, predIdx, succIdx, m) {
-    var gap = 10;
+                          barsByIndex, minIdx, maxIdx, predIdx, succIdx, m, usedChannels) {
+    var gap = 8;
     var headSize = 5;
+    var offsetStep = 5;
+    var chartRight = m.chartLeft + m.chartWidth;
 
     ctx.strokeStyle = '#666';
     ctx.fillStyle   = '#666';
     ctx.lineWidth   = 1.2;
 
-    // Intermediate rows (exclusive of source and target)
-    var intMin = minIdx + 1;
-    var intMax = maxIdx - 1;
-
     if (depType === 'FS') {
       // Exit right of pred, enter left of succ
-      var midX = fromX + gap;
+      // Ideal midX is halfway between fromX and toX if there's room,
+      // otherwise just to the right of fromX
+      var idealMid = (toX > fromX + gap * 2) ? (fromX + toX) / 2 : fromX + gap;
 
-      // Push midX right of ALL bars from source to target rows (inclusive)
-      // so the vertical segment never crosses any bar
-      for (var r = minIdx; r <= maxIdx; r++) {
-        if (barsByIndex[r]) midX = Math.max(midX, barsByIndex[r].x2 + gap);
+      var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+      // Ensure midX is at least gap to the right of fromX
+      if (midX < fromX + gap) {
+        midX = findClearChannel(fromX + gap, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
       }
 
-      // Check if midX overshoots the succ bar — would cross through it
+      midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
+
+      // Check if midX would cross into the succ bar
       var succBar = barsByIndex[succIdx];
       if (midX > toX + 2 && succBar && midX > succBar.x1 + 2) {
         // 5-segment route: right → down near succ row → left → down into succ → right
@@ -473,15 +557,16 @@
       }
       drawArrowHead(ctx, toX, toY, 1, headSize);
 
-
     } else if (depType === 'SS') {
-      // Exit left of pred, enter left of succ — route left of all bars
-      var midX = Math.min(fromX, toX) - gap;
+      // Exit left of pred, enter left of succ — route left of bars
+      var idealMid = Math.min(fromX, toX) - gap;
 
-      for (var r = minIdx; r <= maxIdx; r++) {
-        if (barsByIndex[r]) midX = Math.min(midX, barsByIndex[r].x1 - gap);
+      var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, -1, gap, m.chartLeft, chartRight);
+      if (midX > Math.min(fromX, toX) - gap) {
+        midX = findClearChannel(Math.min(fromX, toX) - gap, barsByIndex, minIdx, maxIdx, -1, gap, m.chartLeft, chartRight);
       }
       midX = Math.max(midX, m.chartLeft + 5);
+      midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
       ctx.beginPath();
       ctx.moveTo(fromX, fromY);
@@ -492,12 +577,11 @@
       drawArrowHead(ctx, toX, toY, toX > midX ? 1 : -1, headSize);
 
     } else if (depType === 'FF') {
-      // Exit right of pred, enter right of succ — route right of all bars
-      var midX = Math.max(fromX, toX) + gap;
+      // Exit right of pred, enter right of succ — route right of bars
+      var idealMid = Math.max(fromX, toX) + gap;
 
-      for (var r = minIdx; r <= maxIdx; r++) {
-        if (barsByIndex[r]) midX = Math.max(midX, barsByIndex[r].x2 + gap);
-      }
+      var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+      midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
       ctx.beginPath();
       ctx.moveTo(fromX, fromY);
@@ -508,13 +592,12 @@
       drawArrowHead(ctx, toX, toY, toX < midX ? -1 : 1, headSize);
 
     } else {
-      // SF: Exit left of pred, enter right of succ — route left of all bars
-      var midX = Math.min(fromX, toX) - gap;
+      // SF: Exit left of pred, enter right of succ — route left of bars
+      var idealMid = Math.min(fromX, toX) - gap;
 
-      for (var r = minIdx; r <= maxIdx; r++) {
-        if (barsByIndex[r]) midX = Math.min(midX, barsByIndex[r].x1 - gap);
-      }
+      var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, -1, gap, m.chartLeft, chartRight);
       midX = Math.max(midX, m.chartLeft + 5);
+      midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
       ctx.beginPath();
       ctx.moveTo(fromX, fromY);
