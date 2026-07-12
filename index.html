@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Create, visualize, and export professional Gantt charts for short-term projects. Supports task groups, dependencies, status tracking, and single-page PDF export.">
+  <title>Gantt Chart Maker — Create & Export Professional Gantt Charts</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ===== SIDEBAR ===== -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <span class="logo-icon">📊</span>
+        <div class="logo-text">
+          <h1>Gantt Chart Maker</h1>
+          <p>Create &amp; Export Professional Charts</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-body">
+
+      <!-- Project Info -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="panel-icon">📋</span> Project Info</h2>
+        </div>
+        <div class="panel-body">
+          <div class="form-group">
+            <label for="projectTitle">Title</label>
+            <input type="text" id="projectTitle" placeholder="My Project Name">
+          </div>
+          <div class="form-group">
+            <label for="projectSubtitle">Subtitle</label>
+            <input type="text" id="projectSubtitle" placeholder="Team or description">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="projectStart">Start Date</label>
+              <input type="date" id="projectStart">
+            </div>
+            <div class="form-group">
+              <label for="projectEnd">End Date</label>
+              <input type="date" id="projectEnd">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Status Colors -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="panel-icon">🎨</span> Status Colors</h2>
+        </div>
+        <div class="panel-body">
+          <div class="color-grid">
+            <div class="color-item">
+              <input type="color" id="colorBehind" value="#E53935">
+              <span>Behind Schedule</span>
+            </div>
+            <div class="color-item">
+              <input type="color" id="colorOntrack" value="#42A5F5">
+              <span>On Track</span>
+            </div>
+            <div class="color-item">
+              <input type="color" id="colorComplete" value="#9E9E9E">
+              <span>Complete</span>
+            </div>
+            <div class="color-item">
+              <input type="color" id="colorTodo" value="#26A69A">
+              <span>Needs to be Completed</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Groups & Tasks -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="panel-icon">📁</span> Groups &amp; Tasks</h2>
+          <button class="btn btn-sm btn-accent" id="addGroupBtn">+ Group</button>
+        </div>
+        <div class="panel-body" id="groupsList">
+          <p class="empty-hint" id="emptyGroupsHint">No groups yet. Click <strong>+ Group</strong> to start building your chart.</p>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="btn btn-outline" id="loadSampleBtn">
+        <span>📋</span> Load Sample
+      </button>
+      <button class="btn btn-primary" id="exportPdfBtn">
+        <span>📄</span> Export PDF
+      </button>
+    </div>
+  </aside>
+
+  <!-- ===== MAIN CONTENT ===== -->
+  <main class="main-content" id="mainContent">
+    <div class="canvas-wrapper">
+      <canvas id="ganttCanvas"></canvas>
+    </div>
+  </main>
+
+  <!-- ===== SCRIPTS ===== -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="chart-renderer.js"></script>
+  <script src="pdf-export.js"></script>
+  <script src="app.js"></script>
+
+</body>
+</html>
