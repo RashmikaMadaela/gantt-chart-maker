@@ -175,8 +175,21 @@
 
   function drawLegend(ctx, data, m) {
     var colors = data.statusColors;
+    // Use dynamic statuses array if available, else fall back to hardcoded
+    var items = [];
+    if (data.statuses && data.statuses.length) {
+      for (var i = 0; i < data.statuses.length; i++) {
+        items.push({ color: data.statuses[i].color, label: data.statuses[i].label });
+      }
+    } else {
+      for (var j = 0; j < STATUS_ORDER.length; j++) {
+        var key = STATUS_ORDER[j];
+        items.push({ color: colors[key], label: STATUS_LABELS[key] });
+      }
+    }
+
     var x = 8, y = 8;
-    var boxW = 155, boxH = 72;
+    var boxW = 155, boxH = 18 + items.length * 12 + 4;
 
     // Background
     ctx.fillStyle = '#fafafa';
@@ -193,15 +206,14 @@
     ctx.fillText('Legend', x + 8, y + 6);
 
     // Items
-    for (var i = 0; i < STATUS_ORDER.length; i++) {
-      var key = STATUS_ORDER[i];
-      var iy = y + 21 + i * 12;
-      ctx.fillStyle = colors[key];
+    for (var k = 0; k < items.length; k++) {
+      var iy = y + 21 + k * 12;
+      ctx.fillStyle = items[k].color;
       ctx.fillRect(x + 10, iy, 10, 8);
       ctx.fillStyle = '#555';
       ctx.font = '8.5px Inter, sans-serif';
       ctx.textBaseline = 'top';
-      ctx.fillText(STATUS_LABELS[key], x + 24, iy);
+      ctx.fillText(items[k].label, x + 24, iy);
     }
   }
 
@@ -316,7 +328,7 @@
           var barW  = Math.max(barX2 - barX1, 6);
           var barY  = y + (m.rowH - m.barH) / 2;
 
-          ctx.fillStyle = colors[task.status] || colors.todo;
+          ctx.fillStyle = colors[task.status] || '#888888';
           fillRoundRect(ctx, barX1, barY, barW, m.barH, 3);
         }
 

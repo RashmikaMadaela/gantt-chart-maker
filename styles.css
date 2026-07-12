@@ -212,9 +212,9 @@ body {
 
 /* Color inputs */
 .color-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .color-item {

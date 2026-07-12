@@ -5,13 +5,13 @@
 (function () {
   'use strict';
 
-  /* ---------- Status Labels ---------- */
-  var STATUS_LABELS = {
-    behind:  'Behind Schedule',
-    ontrack: 'On Track',
-    complete:'Complete',
-    todo:    'Needs to be Completed'
-  };
+  /* ---------- Default Statuses ---------- */
+  var DEFAULT_STATUSES = [
+    { key: 'behind',   label: 'Behind Schedule',        color: '#E53935' },
+    { key: 'ontrack',  label: 'On Track',               color: '#42A5F5' },
+    { key: 'complete', label: 'Complete',                color: '#9E9E9E' },
+    { key: 'todo',     label: 'Needs to be Completed',   color: '#26A69A' }
+  ];
 
   var DEP_TYPE_LABELS = {
     FS: 'FS – Finish→Start',
@@ -26,15 +26,25 @@
     subtitle: '',
     startDate: '',
     endDate: '',
-    statusColors: {
-      behind:  '#E53935',
-      ontrack: '#42A5F5',
-      complete:'#9E9E9E',
-      todo:    '#26A69A'
-    },
+    statuses: DEFAULT_STATUSES.map(function (s) { return { key: s.key, label: s.label, color: s.color }; }),
     showDependencies: true,
     groups: []
   };
+
+  /** Build a statusColors map from the statuses array (for renderer compat) */
+  function getStatusColors() {
+    var map = {};
+    state.statuses.forEach(function (s) { map[s.key] = s.color; });
+    return map;
+  }
+
+  /** Build a label lookup from the statuses array */
+  function getStatusLabel(key) {
+    for (var i = 0; i < state.statuses.length; i++) {
+      if (state.statuses[i].key === key) return state.statuses[i].label;
+    }
+    return key;
+  }
 
   var idCounter = 0;
   function genId() {
@@ -42,16 +52,18 @@
   }
 
   /* ---------- DOM Refs ---------- */
-  var groupsListEl, canvasEl, emptyHintEl;
+  var groupsListEl, canvasEl, emptyHintEl, statusesListEl;
 
   /* ---------- Init ---------- */
   function init() {
-    groupsListEl = document.getElementById('groupsList');
-    canvasEl     = document.getElementById('ganttCanvas');
-    emptyHintEl  = document.getElementById('emptyGroupsHint');
+    groupsListEl  = document.getElementById('groupsList');
+    canvasEl      = document.getElementById('ganttCanvas');
+    emptyHintEl   = document.getElementById('emptyGroupsHint');
+    statusesListEl = document.getElementById('statusesList');
 
     bindStaticInputs();
     bindButtons();
+    renderStatusesUI();
     renderGroupsUI();
     renderChart();
   }
@@ -82,24 +94,15 @@
       });
     }
 
-    // Color pickers
-    var colorKeys = ['behind', 'ontrack', 'complete', 'todo'];
-    var colorIds  = ['colorBehind', 'colorOntrack', 'colorComplete', 'colorTodo'];
-    for (var i = 0; i < colorKeys.length; i++) {
-      (function (key, id) {
-        el(id).addEventListener('input', function (e) {
-          state.statusColors[key] = e.target.value;
-          renderChart();
-        });
-      })(colorKeys[i], colorIds[i]);
-    }
   }
 
   /* ---------- Button Bindings ---------- */
   function bindButtons() {
     el('addGroupBtn').addEventListener('click', addGroup);
+    el('addStatusBtn').addEventListener('click', addStatus);
     el('loadSampleBtn').addEventListener('click', loadSampleData);
     el('exportPdfBtn').addEventListener('click', function () {
+      state.statusColors = getStatusColors();
       PDFExport.exportPDF(state);
     });
     el('exportCsvBtn').addEventListener('click', exportCSV);
@@ -107,6 +110,90 @@
       el('csvFileInput').click();
     });
     el('csvFileInput').addEventListener('change', importCSV);
+  }
+
+  /* ---------- Status CRUD ---------- */
+  function addStatus() {
+    var idx = state.statuses.length + 1;
+    state.statuses.push({
+      key: 'status_' + Date.now(),
+      label: 'New Status ' + idx,
+      color: '#888888'
+    });
+    renderStatusesUI();
+    renderGroupsUI(); // refresh task dropdowns
+    renderChart();
+  }
+
+  function removeStatus(index) {
+    if (state.statuses.length <= 1) {
+      alert('You must have at least one status.');
+      return;
+    }
+    state.statuses.splice(index, 1);
+    renderStatusesUI();
+    renderGroupsUI();
+    renderChart();
+  }
+
+  function renderStatusesUI() {
+    statusesListEl.innerHTML = '';
+    for (var i = 0; i < state.statuses.length; i++) {
+      statusesListEl.appendChild(buildStatusItem(state.statuses[i], i));
+    }
+  }
+
+  function buildStatusItem(status, index) {
+    var item = document.createElement('div');
+    item.className = 'color-item';
+
+    var colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.value = status.color;
+    colorInput.title = 'Status color';
+    colorInput.addEventListener('input', (function (idx) {
+      return function (e) {
+        state.statuses[idx].color = e.target.value;
+        renderChart();
+      };
+    })(index));
+
+    var labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.value = status.label;
+    labelInput.placeholder = 'Status label';
+    labelInput.style.flex = '1';
+    labelInput.style.fontSize = '12px';
+    labelInput.addEventListener('input', (function (idx) {
+      return function (e) {
+        state.statuses[idx].label = e.target.value;
+        renderChart();
+      };
+    })(index));
+
+    var removeBtn = document.createElement('button');
+    removeBtn.textContent = '×';
+    removeBtn.className = 'remove-task-btn';
+    removeBtn.title = 'Remove status';
+    removeBtn.style.flexShrink = '0';
+    removeBtn.addEventListener('click', (function (idx) {
+      return function () { removeStatus(idx); };
+    })(index));
+
+    item.appendChild(colorInput);
+    item.appendChild(labelInput);
+    item.appendChild(removeBtn);
+    return item;
+  }
+
+  /** Helper for backward-compat with legacy CSV #Color* rows */
+  function setLegacyColor(newState, key, color) {
+    for (var i = 0; i < newState.statuses.length; i++) {
+      if (newState.statuses[i].key === key) {
+        newState.statuses[i].color = color;
+        return;
+      }
+    }
   }
 
   /* ---------- Group / Task CRUD ---------- */
@@ -310,12 +397,11 @@
 
     var statusSelect = document.createElement('select');
     statusSelect.title = 'Status';
-    var statusKeys = ['todo', 'ontrack', 'behind', 'complete'];
-    for (var s = 0; s < statusKeys.length; s++) {
+    for (var s = 0; s < state.statuses.length; s++) {
       var opt = document.createElement('option');
-      opt.value = statusKeys[s];
-      opt.textContent = STATUS_LABELS[statusKeys[s]];
-      if (task.status === statusKeys[s]) opt.selected = true;
+      opt.value = state.statuses[s].key;
+      opt.textContent = state.statuses[s].label;
+      if (task.status === state.statuses[s].key) opt.selected = true;
       statusSelect.appendChild(opt);
     }
     statusSelect.addEventListener('change', makeHandler2(function (e, gIdx, tIdx) {
@@ -467,6 +553,8 @@
   }
 
   function renderChart() {
+    // Inject statusColors map for renderer compatibility
+    state.statusColors = getStatusColors();
     ChartRenderer.render(canvasEl, state, false);
   }
 
@@ -477,12 +565,12 @@
       subtitle: 'Group 6',
       startDate: '2026-07-06',
       endDate: '2026-10-25',
-      statusColors: {
-        behind:  '#E53935',
-        ontrack: '#42A5F5',
-        complete:'#9E9E9E',
-        todo:    '#26A69A'
-      },
+      statuses: [
+        { key: 'behind',   label: 'Behind Schedule',        color: '#E53935' },
+        { key: 'ontrack',  label: 'On Track',               color: '#42A5F5' },
+        { key: 'complete', label: 'Complete',                color: '#9E9E9E' },
+        { key: 'todo',     label: 'Needs to be Completed',   color: '#26A69A' }
+      ],
       groups: [
         {
           id: 'g1', name: 'Documentation',
@@ -550,13 +638,10 @@
     el('projectSubtitle').value = state.subtitle;
     el('projectStart').value    = state.startDate;
     el('projectEnd').value      = state.endDate;
-    el('colorBehind').value     = state.statusColors.behind;
-    el('colorOntrack').value    = state.statusColors.ontrack;
-    el('colorComplete').value   = state.statusColors.complete;
-    el('colorTodo').value       = state.statusColors.todo;
     var showDepsEl = el('showDependencies');
     if (showDepsEl) showDepsEl.checked = state.showDependencies;
 
+    renderStatusesUI();
     renderGroupsUI();
     renderChart();
   }
@@ -580,10 +665,11 @@
     rows.push(['#ProjectSubtitle', csvEscape(state.subtitle)].join(','));
     rows.push(['#ProjectStart', csvEscape(state.startDate)].join(','));
     rows.push(['#ProjectEnd', csvEscape(state.endDate)].join(','));
-    rows.push(['#ColorBehind', csvEscape(state.statusColors.behind)].join(','));
-    rows.push(['#ColorOntrack', csvEscape(state.statusColors.ontrack)].join(','));
-    rows.push(['#ColorComplete', csvEscape(state.statusColors.complete)].join(','));
-    rows.push(['#ColorTodo', csvEscape(state.statusColors.todo)].join(','));
+    // Export statuses as key:label:color pipe-separated
+    var statusStr = state.statuses.map(function (s) {
+      return s.key + ':' + s.label + ':' + s.color;
+    }).join('|');
+    rows.push(['#Statuses', csvEscape(statusStr)].join(','));
 
     for (var g = 0; g < state.groups.length; g++) {
       var group = state.groups[g];
@@ -668,12 +754,7 @@
         subtitle: '',
         startDate: '',
         endDate: '',
-        statusColors: {
-          behind:  '#E53935',
-          ontrack: '#42A5F5',
-          complete:'#9E9E9E',
-          todo:    '#26A69A'
-        },
+        statuses: DEFAULT_STATUSES.map(function (s) { return { key: s.key, label: s.label, color: s.color }; }),
         showDependencies: true,
         groups: []
       };
@@ -691,10 +772,22 @@
           else if (key === '#ProjectSubtitle') newState.subtitle = val;
           else if (key === '#ProjectStart')    newState.startDate = val;
           else if (key === '#ProjectEnd')      newState.endDate = val;
-          else if (key === '#ColorBehind')     newState.statusColors.behind = val;
-          else if (key === '#ColorOntrack')    newState.statusColors.ontrack = val;
-          else if (key === '#ColorComplete')   newState.statusColors.complete = val;
-          else if (key === '#ColorTodo')       newState.statusColors.todo = val;
+          else if (key === '#Statuses' && val) {
+            var parsed = [];
+            var parts = val.split('|');
+            for (var p = 0; p < parts.length; p++) {
+              var sp = parts[p].split(':');
+              if (sp.length >= 3) {
+                parsed.push({ key: sp[0], label: sp[1], color: sp[2] });
+              }
+            }
+            if (parsed.length > 0) newState.statuses = parsed;
+          }
+          // Legacy color support
+          else if (key === '#ColorBehind')   { setLegacyColor(newState, 'behind', val); }
+          else if (key === '#ColorOntrack')  { setLegacyColor(newState, 'ontrack', val); }
+          else if (key === '#ColorComplete') { setLegacyColor(newState, 'complete', val); }
+          else if (key === '#ColorTodo')     { setLegacyColor(newState, 'todo', val); }
           dataStartIdx = i + 1;
         } else {
           break; // No more metadata rows
@@ -752,13 +845,10 @@
       el('projectSubtitle').value = state.subtitle;
       el('projectStart').value    = state.startDate;
       el('projectEnd').value      = state.endDate;
-      el('colorBehind').value     = state.statusColors.behind;
-      el('colorOntrack').value    = state.statusColors.ontrack;
-      el('colorComplete').value   = state.statusColors.complete;
-      el('colorTodo').value       = state.statusColors.todo;
       var showDepsEl = el('showDependencies');
       if (showDepsEl) showDepsEl.checked = state.showDependencies;
 
+      renderStatusesUI();
       renderGroupsUI();
       renderChart();
     };

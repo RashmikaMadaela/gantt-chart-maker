@@ -60,26 +60,11 @@
       <!-- Status Colors -->
       <div class="panel">
         <div class="panel-header">
-          <h2><span class="panel-icon">🎨</span> Status Colors</h2>
+          <h2><span class="panel-icon">🎨</span> Statuses</h2>
+          <button class="btn btn-sm btn-accent" id="addStatusBtn">+ Status</button>
         </div>
         <div class="panel-body">
-          <div class="color-grid">
-            <div class="color-item">
-              <input type="color" id="colorBehind" value="#E53935">
-              <span>Behind Schedule</span>
-            </div>
-            <div class="color-item">
-              <input type="color" id="colorOntrack" value="#42A5F5">
-              <span>On Track</span>
-            </div>
-            <div class="color-item">
-              <input type="color" id="colorComplete" value="#9E9E9E">
-              <span>Complete</span>
-            </div>
-            <div class="color-item">
-              <input type="color" id="colorTodo" value="#26A69A">
-              <span>Needs to be Completed</span>
-            </div>
+          <div class="color-grid" id="statusesList">
           </div>
         </div>
       </div>
