@@ -132,8 +132,7 @@
       startDate: state.startDate || '',
       endDate: '',
       status: 'todo',
-      dependsOn: null,
-      dependencyType: 'FS'
+      dependencies: []
     });
     renderGroupsUI();
     renderChart();
@@ -156,8 +155,10 @@
   function clearDanglingDeps(removedIds) {
     state.groups.forEach(function (g) {
       g.tasks.forEach(function (t) {
-        if (t.dependsOn && removedIds[t.dependsOn]) {
-          t.dependsOn = null;
+        if (t.dependencies) {
+          t.dependencies = t.dependencies.filter(function (dep) {
+            return !removedIds[dep.id];
+          });
         }
       });
     });
@@ -322,9 +323,67 @@
     line2.appendChild(statusSelect);
     item.appendChild(line2);
 
-    // --- Line 3: dependency, dep type ---
+    // --- Line 3: Dependencies ---
     var line3 = document.createElement('div');
     line3.className = 'task-line';
+    line3.style.flexDirection = 'column';
+    line3.style.alignItems = 'stretch';
+    line3.style.gap = '4px';
+
+    var depsList = document.createElement('div');
+    depsList.className = 'dependencies-list';
+    var dependencies = task.dependencies || [];
+    
+    // Add existing dependencies in case older data uses dependsOn
+    if (task.dependsOn) {
+      dependencies.push({ id: task.dependsOn, type: task.dependencyType || 'FS' });
+      task.dependsOn = null; // migrate
+      task.dependencies = dependencies;
+    }
+
+    var allTasks = getAllTasks();
+
+    dependencies.forEach(function(dep, depIdx) {
+      var depItem = document.createElement('div');
+      depItem.style.display = 'flex';
+      depItem.style.gap = '4px';
+      depItem.style.alignItems = 'center';
+
+      var depLabel = document.createElement('span');
+      depLabel.style.flex = '1';
+      depLabel.style.fontSize = '12px';
+      var targetTask;
+      for(var i = 0; i < allTasks.length; i++) {
+        if(allTasks[i].id === dep.id) {
+          targetTask = allTasks[i];
+          break;
+        }
+      }
+      var tName = targetTask ? (targetTask.group ? targetTask.group + ' → ' : '') + (targetTask.name || 'Unnamed') : 'Unknown Task';
+      depLabel.textContent = tName + ' (' + dep.type + ')';
+
+      var removeDepBtn = document.createElement('button');
+      removeDepBtn.textContent = '×';
+      removeDepBtn.className = 'remove-task-btn';
+      removeDepBtn.title = 'Remove Dependency';
+      removeDepBtn.style.padding = '0 4px';
+      removeDepBtn.style.height = '20px';
+      removeDepBtn.style.minWidth = '20px';
+      removeDepBtn.style.marginLeft = 'auto';
+      removeDepBtn.addEventListener('click', makeHandler2(function(e, gIdx, tIdx) {
+        state.groups[gIdx].tasks[tIdx].dependencies.splice(depIdx, 1);
+        renderChart();
+        renderGroupsUI(); // re-render to update the list
+      }, gi, ti));
+
+      depItem.appendChild(depLabel);
+      depItem.appendChild(removeDepBtn);
+      depsList.appendChild(depItem);
+    });
+
+    var addDepRow = document.createElement('div');
+    addDepRow.style.display = 'flex';
+    addDepRow.style.gap = '4px';
 
     var depSelect = document.createElement('select');
     depSelect.title = 'Depends on';
@@ -332,25 +391,26 @@
 
     var noneOpt = document.createElement('option');
     noneOpt.value = '';
-    noneOpt.textContent = '— No dependency —';
+    noneOpt.textContent = '— Add dependency —';
     depSelect.appendChild(noneOpt);
 
-    var allTasks = getAllTasks();
     for (var a = 0; a < allTasks.length; a++) {
       if (allTasks[a].id === task.id) continue;
+      // Skip if already depends on it
+      var skip = false;
+      for (var k = 0; k < dependencies.length; k++) {
+        if (dependencies[k].id === allTasks[a].id) { skip = true; break; }
+      }
+      if (skip) continue;
+
       var depOpt = document.createElement('option');
       depOpt.value = allTasks[a].id;
       var label = '';
       if (allTasks[a].group) label = allTasks[a].group + ' → ';
       label += allTasks[a].name || 'Unnamed';
       depOpt.textContent = label;
-      if (task.dependsOn === allTasks[a].id) depOpt.selected = true;
       depSelect.appendChild(depOpt);
     }
-    depSelect.addEventListener('change', makeHandler2(function (e, gIdx, tIdx) {
-      state.groups[gIdx].tasks[tIdx].dependsOn = e.target.value || null;
-      renderChart();
-    }, gi, ti));
 
     var depTypeSelect = document.createElement('select');
     depTypeSelect.className = 'dep-type-select';
@@ -360,16 +420,35 @@
       var dtOpt = document.createElement('option');
       dtOpt.value = depTypes[d];
       dtOpt.textContent = depTypes[d];
-      if (task.dependencyType === depTypes[d]) dtOpt.selected = true;
       depTypeSelect.appendChild(dtOpt);
     }
-    depTypeSelect.addEventListener('change', makeHandler2(function (e, gIdx, tIdx) {
-      state.groups[gIdx].tasks[tIdx].dependencyType = e.target.value;
+
+    var addDepBtn = document.createElement('button');
+    addDepBtn.textContent = '+';
+    addDepBtn.style.padding = '0 8px';
+    addDepBtn.style.backgroundColor = '#42A5F5';
+    addDepBtn.style.color = '#fff';
+    addDepBtn.style.border = 'none';
+    addDepBtn.style.borderRadius = '4px';
+    addDepBtn.style.cursor = 'pointer';
+    addDepBtn.title = 'Add Dependency';
+    addDepBtn.addEventListener('click', makeHandler2(function(e, gIdx, tIdx) {
+      if (!depSelect.value) return;
+      var newDep = { id: depSelect.value, type: depTypeSelect.value };
+      if (!state.groups[gIdx].tasks[tIdx].dependencies) {
+        state.groups[gIdx].tasks[tIdx].dependencies = [];
+      }
+      state.groups[gIdx].tasks[tIdx].dependencies.push(newDep);
       renderChart();
+      renderGroupsUI();
     }, gi, ti));
 
-    line3.appendChild(depSelect);
-    line3.appendChild(depTypeSelect);
+    addDepRow.appendChild(depSelect);
+    addDepRow.appendChild(depTypeSelect);
+    addDepRow.appendChild(addDepBtn);
+
+    line3.appendChild(depsList);
+    line3.appendChild(addDepRow);
     item.appendChild(line3);
 
     return item;
@@ -403,58 +482,58 @@
         {
           id: 'g1', name: 'Documentation',
           tasks: [
-            { id: 'd1', name: 'Project Proposal',     startDate: '2026-07-06', endDate: '2026-07-20', status: 'ontrack',  dependsOn: null, dependencyType: 'FS' },
-            { id: 'd2', name: 'Feasibility Report',   startDate: '2026-07-13', endDate: '2026-07-22', status: 'ontrack',  dependsOn: null, dependencyType: 'FS' },
-            { id: 'd3', name: 'SRS Document',         startDate: '2026-07-20', endDate: '2026-08-10', status: 'todo',     dependsOn: 'd2', dependencyType: 'FS' },
-            { id: 'd4', name: 'Design Document',      startDate: '2026-08-03', endDate: '2026-08-17', status: 'todo',     dependsOn: 'd3', dependencyType: 'FS' },
-            { id: 'd5', name: 'Testing & Analysis Report', startDate: '2026-08-17', endDate: '2026-10-12', status: 'todo', dependsOn: null, dependencyType: 'FS' },
-            { id: 'd6', name: 'Progress Report',      startDate: '2026-07-13', endDate: '2026-08-31', status: 'todo',     dependsOn: null, dependencyType: 'FS' },
-            { id: 'd7', name: 'Final Report',         startDate: '2026-10-05', endDate: '2026-10-25', status: 'todo',     dependsOn: null, dependencyType: 'FS' }
+            { id: 'd1', name: 'Project Proposal',     startDate: '2026-07-06', endDate: '2026-07-20', status: 'ontrack',  dependencies: [] },
+            { id: 'd2', name: 'Feasibility Report',   startDate: '2026-07-13', endDate: '2026-07-22', status: 'ontrack',  dependencies: [] },
+            { id: 'd3', name: 'SRS Document',         startDate: '2026-07-20', endDate: '2026-08-10', status: 'todo',     dependencies: [{ id: 'd2', type: 'FS' }] },
+            { id: 'd4', name: 'Design Document',      startDate: '2026-08-03', endDate: '2026-08-17', status: 'todo',     dependencies: [{ id: 'd3', type: 'FS' }] },
+            { id: 'd5', name: 'Testing & Analysis Report', startDate: '2026-08-17', endDate: '2026-10-12', status: 'todo', dependencies: [] },
+            { id: 'd6', name: 'Progress Report',      startDate: '2026-07-13', endDate: '2026-08-31', status: 'todo',     dependencies: [] },
+            { id: 'd7', name: 'Final Report',         startDate: '2026-10-05', endDate: '2026-10-25', status: 'todo',     dependencies: [] }
           ]
         },
         {
           id: 'g2', name: 'Back End',
           tasks: [
-            { id: 'b1', name: 'GPS Location Clustering',startDate: '2026-07-20', endDate: '2026-08-03', status: 'todo', dependsOn: 'd3', dependencyType: 'SS' },
-            { id: 'b2', name: 'User Management',      startDate: '2026-08-03', endDate: '2026-08-24', status: 'todo',     dependsOn: 'b1', dependencyType: 'FS' },
-            { id: 'b3', name: 'Access Management',    startDate: '2026-08-10', endDate: '2026-09-07', status: 'todo',     dependsOn: 'b2', dependencyType: 'SS' },
-            { id: 'b4', name: 'Push Notification System', startDate: '2026-08-24', endDate: '2026-09-28', status: 'todo', dependsOn: null, dependencyType: 'FS' },
-            { id: 'b5', name: 'Message Passing System',startDate: '2026-09-07', endDate: '2026-10-12', status: 'todo',    dependsOn: null, dependencyType: 'FS' },
-            { id: 'b6', name: 'API Creation & Integration', startDate: '2026-09-14', endDate: '2026-10-19', status: 'todo', dependsOn: 'b3', dependencyType: 'FS' }
+            { id: 'b1', name: 'GPS Location Clustering',startDate: '2026-07-20', endDate: '2026-08-03', status: 'todo', dependencies: [{ id: 'd3', type: 'SS' }] },
+            { id: 'b2', name: 'User Management',      startDate: '2026-08-03', endDate: '2026-08-24', status: 'todo',     dependencies: [{ id: 'b1', type: 'FS' }] },
+            { id: 'b3', name: 'Access Management',    startDate: '2026-08-10', endDate: '2026-09-07', status: 'todo',     dependencies: [{ id: 'b2', type: 'SS' }] },
+            { id: 'b4', name: 'Push Notification System', startDate: '2026-08-24', endDate: '2026-09-28', status: 'todo', dependencies: [] },
+            { id: 'b5', name: 'Message Passing System',startDate: '2026-09-07', endDate: '2026-10-12', status: 'todo',    dependencies: [] },
+            { id: 'b6', name: 'API Creation & Integration', startDate: '2026-09-14', endDate: '2026-10-19', status: 'todo', dependencies: [{ id: 'b3', type: 'FS' }] }
           ]
         },
         {
           id: 'g3', name: 'NLP Model Development',
           tasks: [
-            { id: 'n1', name: 'Dataset Finalization',  startDate: '2026-07-27', endDate: '2026-08-10', status: 'todo',    dependsOn: null, dependencyType: 'FS' },
-            { id: 'n2', name: 'Data Preprocessing',    startDate: '2026-08-03', endDate: '2026-08-24', status: 'todo',    dependsOn: 'n1', dependencyType: 'SS' },
-            { id: 'n3', name: 'Feature Engineering',   startDate: '2026-08-10', endDate: '2026-08-31', status: 'todo',    dependsOn: 'n2', dependencyType: 'SS' },
-            { id: 'n4', name: 'Model Development',     startDate: '2026-08-24', endDate: '2026-09-28', status: 'todo',    dependsOn: 'n3', dependencyType: 'FS' },
-            { id: 'n5', name: 'Model Training & Testing', startDate: '2026-09-14', endDate: '2026-10-25', status: 'todo', dependsOn: 'n4', dependencyType: 'SS' }
+            { id: 'n1', name: 'Dataset Finalization',  startDate: '2026-07-27', endDate: '2026-08-10', status: 'todo',    dependencies: [] },
+            { id: 'n2', name: 'Data Preprocessing',    startDate: '2026-08-03', endDate: '2026-08-24', status: 'todo',    dependencies: [{ id: 'n1', type: 'SS' }] },
+            { id: 'n3', name: 'Feature Engineering',   startDate: '2026-08-10', endDate: '2026-08-31', status: 'todo',    dependencies: [{ id: 'n2', type: 'SS' }] },
+            { id: 'n4', name: 'Model Development',     startDate: '2026-08-24', endDate: '2026-09-28', status: 'todo',    dependencies: [{ id: 'n3', type: 'FS' }] },
+            { id: 'n5', name: 'Model Training & Testing', startDate: '2026-09-14', endDate: '2026-10-25', status: 'todo', dependencies: [{ id: 'n4', type: 'SS' }] }
           ]
         },
         {
           id: 'g4', name: 'Mobile App',
           tasks: [
-            { id: 'm1', name: 'GPS Location Sharing',  startDate: '2026-08-10', endDate: '2026-09-14', status: 'todo',   dependsOn: null, dependencyType: 'FS' },
-            { id: 'm2', name: 'User Sign Up / Login',  startDate: '2026-08-17', endDate: '2026-09-07', status: 'todo',   dependsOn: null, dependencyType: 'FS' },
-            { id: 'm3', name: 'Incident Reporting',    startDate: '2026-08-24', endDate: '2026-09-14', status: 'todo',   dependsOn: 'm2', dependencyType: 'FS' }
+            { id: 'm1', name: 'GPS Location Sharing',  startDate: '2026-08-10', endDate: '2026-09-14', status: 'todo',   dependencies: [] },
+            { id: 'm2', name: 'User Sign Up / Login',  startDate: '2026-08-17', endDate: '2026-09-07', status: 'todo',   dependencies: [] },
+            { id: 'm3', name: 'Incident Reporting',    startDate: '2026-08-24', endDate: '2026-09-14', status: 'todo',   dependencies: [{ id: 'm2', type: 'FS' }] }
           ]
         },
         {
           id: 'g5', name: 'Web App',
           tasks: [
-            { id: 'w1', name: 'UI Design',             startDate: '2026-08-17', endDate: '2026-09-07', status: 'todo',   dependsOn: 'd4', dependencyType: 'FS' },
-            { id: 'w2', name: 'User Sign Up / Login',  startDate: '2026-08-31', endDate: '2026-09-21', status: 'todo',   dependsOn: 'w1', dependencyType: 'FS' },
-            { id: 'w3', name: 'Dashboard Implementation', startDate: '2026-09-07', endDate: '2026-10-25', status: 'todo', dependsOn: 'w1', dependencyType: 'FS' }
+            { id: 'w1', name: 'UI Design',             startDate: '2026-08-17', endDate: '2026-09-07', status: 'todo',   dependencies: [{ id: 'd4', type: 'FS' }] },
+            { id: 'w2', name: 'User Sign Up / Login',  startDate: '2026-08-31', endDate: '2026-09-21', status: 'todo',   dependencies: [{ id: 'w1', type: 'FS' }] },
+            { id: 'w3', name: 'Dashboard Implementation', startDate: '2026-09-07', endDate: '2026-10-25', status: 'todo', dependencies: [{ id: 'w1', type: 'FS' }] }
           ]
         },
         {
           id: 'g6', name: 'Testing',
           tasks: [
-            { id: 't1', name: 'Unit Testing',          startDate: '2026-09-07', endDate: '2026-10-12', status: 'todo',   dependsOn: 'b3', dependencyType: 'SS' },
-            { id: 't2', name: 'Integration Testing',   startDate: '2026-09-21', endDate: '2026-10-19', status: 'todo',   dependsOn: 't1', dependencyType: 'FS' },
-            { id: 't3', name: 'Automated Testing',     startDate: '2026-10-05', endDate: '2026-10-25', status: 'todo',   dependsOn: 't2', dependencyType: 'FS' }
+            { id: 't1', name: 'Unit Testing',          startDate: '2026-09-07', endDate: '2026-10-12', status: 'todo',   dependencies: [{ id: 'b3', type: 'SS' }] },
+            { id: 't2', name: 'Integration Testing',   startDate: '2026-09-21', endDate: '2026-10-19', status: 'todo',   dependencies: [{ id: 't1', type: 'FS' }] },
+            { id: 't3', name: 'Automated Testing',     startDate: '2026-10-05', endDate: '2026-10-25', status: 'todo',   dependencies: [{ id: 't2', type: 'FS' }] }
           ]
         }
       ]

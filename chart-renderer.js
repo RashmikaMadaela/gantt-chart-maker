@@ -381,33 +381,40 @@
     for (var g2 = 0; g2 < data.groups.length; g2++) {
       for (var t2 = 0; t2 < data.groups[g2].tasks.length; t2++) {
         var succ = data.groups[g2].tasks[t2];
-        if (!succ.dependsOn) continue;
+        var dependencies = succ.dependencies || [];
+        if (succ.dependsOn) { // migrate older data on the fly
+          dependencies = dependencies.concat([{ id: succ.dependsOn, type: succ.dependencyType || 'FS' }]);
+        }
+        if (dependencies.length === 0) continue;
 
-        var pred = taskMap[succ.dependsOn];
-        if (!pred) continue;
-        if (!pred.startDate || !pred.endDate || !succ.startDate || !succ.endDate) continue;
+        for (var d = 0; d < dependencies.length; d++) {
+          var dep = dependencies[d];
+          var pred = taskMap[dep.id];
+          if (!pred) continue;
+          if (!pred.startDate || !pred.endDate || !succ.startDate || !succ.endDate) continue;
 
-        var predPos = m.taskPositions[pred.id];
-        var succPos = m.taskPositions[succ.id];
-        if (!predPos || !succPos) continue;
+          var predPos = m.taskPositions[pred.id];
+          var succPos = m.taskPositions[succ.id];
+          if (!predPos || !succPos) continue;
 
-        var depType = succ.dependencyType || 'FS';
+          var depType = dep.type || 'FS';
 
-        var fromX, toX;
-        if (depType === 'FS' || depType === 'FF') fromX = dateToX(pred.endDate, m);
-        else fromX = dateToX(pred.startDate, m);
+          var fromX, toX;
+          if (depType === 'FS' || depType === 'FF') fromX = dateToX(pred.endDate, m);
+          else fromX = dateToX(pred.startDate, m);
 
-        if (depType === 'FS' || depType === 'SS') toX = dateToX(succ.startDate, m);
-        else toX = dateToX(succ.endDate, m);
+          if (depType === 'FS' || depType === 'SS') toX = dateToX(succ.startDate, m);
+          else toX = dateToX(succ.endDate, m);
 
-        var fromY = predPos.centerY;
-        var toY   = succPos.centerY;
+          var fromY = predPos.centerY;
+          var toY   = succPos.centerY;
 
-        var minIdx = Math.min(predPos.index, succPos.index);
-        var maxIdx = Math.max(predPos.index, succPos.index);
+          var minIdx = Math.min(predPos.index, succPos.index);
+          var maxIdx = Math.max(predPos.index, succPos.index);
 
-        drawSmartArrow(ctx, fromX, fromY, toX, toY, depType,
-                       barsByIndex, minIdx, maxIdx, predPos.index, succPos.index, m);
+          drawSmartArrow(ctx, fromX, fromY, toX, toY, depType,
+                         barsByIndex, minIdx, maxIdx, predPos.index, succPos.index, m);
+        }
       }
     }
   }
