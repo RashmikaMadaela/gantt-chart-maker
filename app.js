@@ -102,6 +102,11 @@
     el('exportPdfBtn').addEventListener('click', function () {
       PDFExport.exportPDF(state);
     });
+    el('exportCsvBtn').addEventListener('click', exportCSV);
+    el('importCsvBtn').addEventListener('click', function () {
+      el('csvFileInput').click();
+    });
+    el('csvFileInput').addEventListener('change', importCSV);
   }
 
   /* ---------- Group / Task CRUD ---------- */
@@ -554,6 +559,213 @@
 
     renderGroupsUI();
     renderChart();
+  }
+
+  /* ---------- CSV Export / Import ---------- */
+
+  function csvEscape(val) {
+    var s = (val == null) ? '' : String(val);
+    if (s.indexOf(',') !== -1 || s.indexOf('"') !== -1 || s.indexOf('\n') !== -1) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  function exportCSV() {
+    var headers = ['Group', 'TaskID', 'TaskName', 'StartDate', 'EndDate', 'Status', 'Dependencies'];
+    var rows = [headers.join(',')];
+
+    // Add project metadata as comment-style rows at the top
+    rows.push(['#ProjectTitle', csvEscape(state.title)].join(','));
+    rows.push(['#ProjectSubtitle', csvEscape(state.subtitle)].join(','));
+    rows.push(['#ProjectStart', csvEscape(state.startDate)].join(','));
+    rows.push(['#ProjectEnd', csvEscape(state.endDate)].join(','));
+    rows.push(['#ColorBehind', csvEscape(state.statusColors.behind)].join(','));
+    rows.push(['#ColorOntrack', csvEscape(state.statusColors.ontrack)].join(','));
+    rows.push(['#ColorComplete', csvEscape(state.statusColors.complete)].join(','));
+    rows.push(['#ColorTodo', csvEscape(state.statusColors.todo)].join(','));
+
+    for (var g = 0; g < state.groups.length; g++) {
+      var group = state.groups[g];
+      for (var t = 0; t < group.tasks.length; t++) {
+        var task = group.tasks[t];
+        // Encode dependencies as pipe-separated "id:type" pairs
+        var deps = (task.dependencies || []).map(function (d) {
+          return d.id + ':' + (d.type || 'FS');
+        }).join('|');
+
+        rows.push([
+          csvEscape(group.name),
+          csvEscape(task.id),
+          csvEscape(task.name),
+          csvEscape(task.startDate),
+          csvEscape(task.endDate),
+          csvEscape(task.status),
+          csvEscape(deps)
+        ].join(','));
+      }
+    }
+
+    var csvContent = rows.join('\n');
+    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    var filename = (state.title || 'gantt-chart').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+    link.download = filename + '.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function parseCsvLine(line) {
+    var result = [];
+    var current = '';
+    var inQuotes = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (i + 1 < line.length && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          current += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          result.push(current);
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+    }
+    result.push(current);
+    return result;
+  }
+
+  function importCSV(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+
+    var reader = new FileReader();
+    reader.onload = function (evt) {
+      var text = evt.target.result;
+      var lines = text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+      if (lines.length < 2) {
+        alert('CSV file appears to be empty or invalid.');
+        return;
+      }
+
+      // Reset state
+      var newState = {
+        title: '',
+        subtitle: '',
+        startDate: '',
+        endDate: '',
+        statusColors: {
+          behind:  '#E53935',
+          ontrack: '#42A5F5',
+          complete:'#9E9E9E',
+          todo:    '#26A69A'
+        },
+        showDependencies: true,
+        groups: []
+      };
+
+      var groupMap = {}; // groupName -> index in newState.groups
+      var dataStartIdx = 1; // skip header row
+
+      // Parse metadata rows (lines starting with #)
+      for (var i = 1; i < lines.length; i++) {
+        var fields = parseCsvLine(lines[i]);
+        if (fields[0] && fields[0].charAt(0) === '#') {
+          var key = fields[0];
+          var val = fields[1] || '';
+          if (key === '#ProjectTitle')    newState.title = val;
+          else if (key === '#ProjectSubtitle') newState.subtitle = val;
+          else if (key === '#ProjectStart')    newState.startDate = val;
+          else if (key === '#ProjectEnd')      newState.endDate = val;
+          else if (key === '#ColorBehind')     newState.statusColors.behind = val;
+          else if (key === '#ColorOntrack')    newState.statusColors.ontrack = val;
+          else if (key === '#ColorComplete')   newState.statusColors.complete = val;
+          else if (key === '#ColorTodo')       newState.statusColors.todo = val;
+          dataStartIdx = i + 1;
+        } else {
+          break; // No more metadata rows
+        }
+      }
+
+      // Parse task rows
+      for (var j = dataStartIdx; j < lines.length; j++) {
+        var cols = parseCsvLine(lines[j]);
+        if (cols.length < 6) continue;
+
+        var groupName = cols[0] || '';
+        var taskId    = cols[1] || genId();
+        var taskName  = cols[2] || '';
+        var startDate = cols[3] || '';
+        var endDate   = cols[4] || '';
+        var status    = cols[5] || 'todo';
+        var depsStr   = cols[6] || '';
+
+        // Parse dependencies
+        var dependencies = [];
+        if (depsStr) {
+          var depParts = depsStr.split('|');
+          for (var k = 0; k < depParts.length; k++) {
+            var pair = depParts[k].split(':');
+            if (pair[0]) {
+              dependencies.push({ id: pair[0], type: pair[1] || 'FS' });
+            }
+          }
+        }
+
+        // Find or create group
+        if (!(groupName in groupMap)) {
+          groupMap[groupName] = newState.groups.length;
+          newState.groups.push({ id: genId(), name: groupName, tasks: [] });
+        }
+        var gi = groupMap[groupName];
+
+        newState.groups[gi].tasks.push({
+          id: taskId,
+          name: taskName,
+          startDate: startDate,
+          endDate: endDate,
+          status: status,
+          dependencies: dependencies
+        });
+      }
+
+      // Apply new state
+      state = newState;
+      state.showDependencies = true;
+
+      // Sync static inputs
+      el('projectTitle').value    = state.title;
+      el('projectSubtitle').value = state.subtitle;
+      el('projectStart').value    = state.startDate;
+      el('projectEnd').value      = state.endDate;
+      el('colorBehind').value     = state.statusColors.behind;
+      el('colorOntrack').value    = state.statusColors.ontrack;
+      el('colorComplete').value   = state.statusColors.complete;
+      el('colorTodo').value       = state.statusColors.todo;
+      var showDepsEl = el('showDependencies');
+      if (showDepsEl) showDepsEl.checked = state.showDependencies;
+
+      renderGroupsUI();
+      renderChart();
+    };
+    reader.readAsText(file);
+
+    // Reset file input so same file can be re-imported
+    e.target.value = '';
   }
 
   /* ---------- Utility ---------- */

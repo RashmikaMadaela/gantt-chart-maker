@@ -98,12 +98,23 @@
     </div>
 
     <div class="sidebar-footer">
-      <button class="btn btn-outline" id="loadSampleBtn">
-        <span>📋</span> Load Sample
-      </button>
-      <button class="btn btn-primary" id="exportPdfBtn">
-        <span>📄</span> Export PDF
-      </button>
+      <div class="footer-row">
+        <button class="btn btn-outline" id="loadSampleBtn">
+          <span>📋</span> Load Sample
+        </button>
+        <button class="btn btn-primary" id="exportPdfBtn">
+          <span>📄</span> Export PDF
+        </button>
+      </div>
+      <div class="footer-row">
+        <button class="btn btn-outline" id="exportCsvBtn">
+          <span>⬇️</span> Export CSV
+        </button>
+        <button class="btn btn-outline" id="importCsvBtn">
+          <span>⬆️</span> Import CSV
+        </button>
+        <input type="file" id="csvFileInput" accept=".csv" style="display: none;">
+      </div>
     </div>
   </aside>
 
