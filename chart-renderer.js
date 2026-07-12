@@ -523,6 +523,7 @@
     var gap = 8;
     var headSize = 5;
     var offsetStep = 5;
+    var minHoriz = headSize + 3; // ensure horizontal entry doesn't clip the arrow head
     var chartRight = m.chartLeft + m.chartWidth;
 
     ctx.strokeStyle = '#666';
@@ -530,42 +531,53 @@
     ctx.lineWidth   = 1.2;
 
     if (depType === 'FS') {
-      // Exit right of pred, enter left of succ
-      // Ideal midX is halfway between fromX and toX if there's room,
-      // otherwise just to the right of fromX
-      var idealMid = (toX > fromX + gap * 2) ? (fromX + toX) / 2 : fromX + gap;
+      var maxAllowedMid = toX - headSize; // Must not overlap arrow head
+      var minAllowedMid = fromX;          // Must not overlap predecessor bar
+      
+      var canUse3Seg = (maxAllowedMid >= minAllowedMid);
+      var midX;
 
-      var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
-      // Ensure midX is at least gap to the right of fromX
-      if (midX < fromX + gap) {
-        midX = findClearChannel(fromX + gap, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+      if (canUse3Seg) {
+        var idealMid = (toX > fromX + gap * 2) ? (fromX + toX) / 2 : Math.min(fromX + gap, maxAllowedMid);
+        midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+        if (midX < minAllowedMid) {
+          midX = findClearChannel(minAllowedMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+        }
+        midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
+      } else {
+        // Fallback since 3-segment is physically impossible without clipping
+        midX = fromX + gap;
+        midX = findClearChannel(midX, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
+        midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
       }
 
-      midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
-
-      // Check if midX would cross into the succ bar
-      var succBar = barsByIndex[succIdx];
-      if (midX > toX + 2 && succBar && midX > succBar.x1 + 2) {
-        // 5-segment route: right → down near succ row → left → down into succ → right
+      if (midX > maxAllowedMid) {
+        // 5-segment route
         var boundaryY;
         if (fromY < toY) boundaryY = m.chartTop + succIdx * m.rowH + 3;
         else             boundaryY = m.chartTop + (succIdx + 1) * m.rowH - 3;
 
-        ctx.beginPath();
-        ctx.moveTo(fromX, fromY);
-        ctx.lineTo(midX, fromY);
-        ctx.lineTo(midX, boundaryY);
-        ctx.lineTo(toX - gap, boundaryY);
-        ctx.lineTo(toX - gap, toY);
-        ctx.lineTo(toX, toY);
-        ctx.stroke();
+        var dropX = toX - gap;
+        if (dropX > maxAllowedMid) dropX = maxAllowedMid;
+        dropX = offsetChannel(dropX, minIdx, maxIdx, usedChannels, offsetStep);
+        if (dropX > maxAllowedMid) dropX = maxAllowedMid;
+
+        drawRoundedPath(ctx, [
+          {x: fromX, y: fromY},
+          {x: midX, y: fromY},
+          {x: midX, y: boundaryY},
+          {x: dropX, y: boundaryY},
+          {x: dropX, y: toY},
+          {x: toX, y: toY}
+        ], 5);
       } else {
-        ctx.beginPath();
-        ctx.moveTo(fromX, fromY);
-        ctx.lineTo(midX, fromY);
-        ctx.lineTo(midX, toY);
-        ctx.lineTo(toX, toY);
-        ctx.stroke();
+        // 3-segment route (2 bends)
+        drawRoundedPath(ctx, [
+          {x: fromX, y: fromY},
+          {x: midX, y: fromY},
+          {x: midX, y: toY},
+          {x: toX, y: toY}
+        ], 5);
       }
       drawArrowHead(ctx, toX, toY, 1, headSize);
 
@@ -580,12 +592,12 @@
       midX = Math.max(midX, m.chartLeft + 5);
       midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
-      ctx.beginPath();
-      ctx.moveTo(fromX, fromY);
-      ctx.lineTo(midX, fromY);
-      ctx.lineTo(midX, toY);
-      ctx.lineTo(toX, toY);
-      ctx.stroke();
+      drawRoundedPath(ctx, [
+        {x: fromX, y: fromY},
+        {x: midX, y: fromY},
+        {x: midX, y: toY},
+        {x: toX, y: toY}
+      ], 5);
       drawArrowHead(ctx, toX, toY, toX > midX ? 1 : -1, headSize);
 
     } else if (depType === 'FF') {
@@ -595,12 +607,12 @@
       var midX = findClearChannel(idealMid, barsByIndex, minIdx, maxIdx, 1, gap, m.chartLeft, chartRight);
       midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
-      ctx.beginPath();
-      ctx.moveTo(fromX, fromY);
-      ctx.lineTo(midX, fromY);
-      ctx.lineTo(midX, toY);
-      ctx.lineTo(toX, toY);
-      ctx.stroke();
+      drawRoundedPath(ctx, [
+        {x: fromX, y: fromY},
+        {x: midX, y: fromY},
+        {x: midX, y: toY},
+        {x: toX, y: toY}
+      ], 5);
       drawArrowHead(ctx, toX, toY, toX < midX ? -1 : 1, headSize);
 
     } else {
@@ -611,14 +623,31 @@
       midX = Math.max(midX, m.chartLeft + 5);
       midX = offsetChannel(midX, minIdx, maxIdx, usedChannels, offsetStep);
 
-      ctx.beginPath();
-      ctx.moveTo(fromX, fromY);
-      ctx.lineTo(midX, fromY);
-      ctx.lineTo(midX, toY);
-      ctx.lineTo(toX, toY);
-      ctx.stroke();
+      drawRoundedPath(ctx, [
+        {x: fromX, y: fromY},
+        {x: midX, y: fromY},
+        {x: midX, y: toY},
+        {x: toX, y: toY}
+      ], 5);
       drawArrowHead(ctx, toX, toY, toX > midX ? 1 : -1, headSize);
     }
+  }
+
+  function drawRoundedPath(ctx, points, radius) {
+    if (points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (var i = 1; i < points.length - 1; i++) {
+      var p0 = points[i - 1];
+      var p1 = points[i];
+      var p2 = points[i + 1];
+      var d1 = Math.sqrt(Math.pow(p1.x - p0.x, 2) + Math.pow(p1.y - p0.y, 2));
+      var d2 = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
+      var r = Math.min(radius, d1 / 2, d2 / 2);
+      ctx.arcTo(p1.x, p1.y, p2.x, p2.y, r);
+    }
+    ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
+    ctx.stroke();
   }
 
   function drawArrowHead(ctx, x, y, dir, size) {
