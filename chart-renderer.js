@@ -605,7 +605,9 @@
     drawTitle(ctx, data, m);
     drawLegend(ctx, data, m);
     drawGroupsAndTasks(ctx, data, m);
-    drawDependencies(ctx, data, m);
+    if (data.showDependencies !== false) {
+      drawDependencies(ctx, data, m);
+    }
 
     return true;
   }

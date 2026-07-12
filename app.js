@@ -32,6 +32,7 @@
       complete:'#9E9E9E',
       todo:    '#26A69A'
     },
+    showDependencies: true,
     groups: []
   };
 
@@ -73,6 +74,13 @@
       state.endDate = e.target.value;
       renderChart();
     });
+    var showDepsEl = el('showDependencies');
+    if (showDepsEl) {
+      showDepsEl.addEventListener('change', function (e) {
+        state.showDependencies = e.target.checked;
+        renderChart();
+      });
+    }
 
     // Color pickers
     var colorKeys = ['behind', 'ontrack', 'complete', 'todo'];
@@ -451,6 +459,7 @@
         }
       ]
     };
+    state.showDependencies = true;
 
     // Sync static inputs
     el('projectTitle').value    = state.title;
@@ -461,6 +470,8 @@
     el('colorOntrack').value    = state.statusColors.ontrack;
     el('colorComplete').value   = state.statusColors.complete;
     el('colorTodo').value       = state.statusColors.todo;
+    var showDepsEl = el('showDependencies');
+    if (showDepsEl) showDepsEl.checked = state.showDependencies;
 
     renderGroupsUI();
     renderChart();
